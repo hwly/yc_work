@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SQL语句执行器</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: "Microsoft YaHei", sans-serif; margin: 20px; background: #f5f5f5; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .controls { background: #fff; padding: 20px; border-radius: 8px; margin-bottom: 20px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+        input[type="text"] { padding: 8px 12px; border: 1px solid #ddd; border-radius: 4px; font-size: 14px; width: 200px; }
+        button { padding: 8px 20px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+        button.primary { background: #007bff; color: #fff; }
+        button.primary:hover { background: #0056b3; }
+        button.secondary { background: #28a745; color: #fff; }
+        button.secondary:hover { background: #1e7e34; }
+        button:disabled { background: #ccc; cursor: not-allowed; }
+        .dropdown { position: relative; display: inline-block; }
+        .dropdown-content { display: none; position: absolute; background: #fff; min-width: 200px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); border-radius: 4px; z-index: 1000; max-height: 300px; overflow-y: auto; }
+        .dropdown-content.show { display: block; }
+        .dropdown-content label { display: block; padding: 10px 15px; cursor: pointer; }
+        .dropdown-content label:hover { background: #f0f0f0; }
+        .result-area { background: #fff; border-radius: 8px; padding: 20px; }
+        .comment { background: #e7f3ff; border-left: 4px solid #007bff; padding: 15px; margin-bottom: 20px; border-radius: 0 4px 4px 0; }
+        .comment h3 { margin: 0 0 10px 0; color: #007bff; font-size: 16px; }
+        .comment .desc { color: #666; font-size: 14px; }
+        .sql-box { background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 4px; overflow-x: auto; white-space: pre-wrap; word-wrap: break-word; font-family: "Consolas", "Monaco", monospace; font-size: 13px; line-height: 1.5; }
+        .sql-keyword { color: #569cd6; }
+        .sql-string { color: #ce9178; }
+        .sql-comment { color: #6a9955; }
+        .nav-info { text-align: center; margin-bottom: 15px; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="controls">
+            <label>请输入 sid:</label>
+            <input type="text" id="sidInput" placeholder="输入 sid 值" />
+            <button class="primary" id="nextBtn" onclick="nextQuery()">下一个</button>
+            <button id="resetBtn" onclick="resetQuery()">重置</button>
+            <div class="dropdown">
+                <button class="secondary" id="firstLastBtn" onclick="toggleDropdown()">查询字符首尾</button>
+                <div class="dropdown-content" id="fieldDropdown">
+                    <label><input type="checkbox" value="title" /> title (标题)</label>
+                    <label><input type="checkbox" value="certificate_number" /> certificate_number (凭证号)</label>
+                    <label><input type="checkbox" value="url" /> url</label>
+                    <label><input type="checkbox" value="address" /> address (地址)</label>
+                    <label><input type="checkbox" value="owner" /> owner (所有者)</label>
+                    <label><input type="checkbox" value="building_name" /> building_name (楼盘名称)</label>
+                    <label><input type="checkbox" value="unit" /> unit (单元)</label>
+                    <label><input type="checkbox" value="room_number" /> room_number (房号)</label>
+                    <button style="margin: 10px; width: calc(100% - 20px);" class="primary" onclick="queryFirstLast(event)">执行查询</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="result-area">
+            <div class="nav-info" id="navInfo"></div>
+            <div id="resultContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        const sqlData = [
+            {
+                comment: "数据量 - 网站总数",
+                sql: "select count(*) from asset_real_estate_register where source_id={sid} and delete_time=0 and url != '' group by url;"
+            },
+            {
+                comment: "title - 标题 - 截断（按照字段长度倒序排列）",
+                sql: "SELECT a.title,a.* FROM asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title != '' ORDER BY LENGTH(title) DESC"
+            },
+            {
+                comment: "title - 最前不能有标点符号",
+                sql: "select left(title,1) l,title,a.* from asset_real_estate_register a where a.source_id={sid} and delete_time=0 group by left(title,1);"
+            },
+            {
+                comment: "title - 最后不能有标点符号",
+                sql: "select right(title,1) r,title,a.* from asset_real_estate_register a where a.source_id={sid} and delete_time=0 group by right(title,1);"
+            },
+            {
+                comment: "title - 同一字母或数字",
+                sql: "SELECT a.title,a.*,length(title)-length(REPLACE (title, left(title,1), '')) as num FROM asset_real_estate_register a where a.source_id={sid} and delete_time=0 and title!=\"\" and LENGTH(title)>1 and title regexp '[0-9a-zA-Z]' HAVING LENGTH(title) = num;"
+            },
+            {
+                comment: "title - 标题含省略符号及unicode空白符",
+                sql: "SELECT CASE WHEN title REGEXP '\\\\.\\\\.\\\\.|。。。' THEN '标题含省略符号' WHEN title REGEXP CHAR ( 9 ) THEN '标题含制表符' WHEN title REGEXP CHAR ( 10 ) THEN '标题含换行符' WHEN title REGEXP CHAR ( 13 ) THEN '标题含回车符' WHEN title REGEXP '[[:space:]]' THEN '标题含空格符' END AS 问题类型,asset_real_estate_register.* FROM asset_real_estate_register WHERE source_id={sid} AND delete_time = 0 AND title REGEXP '\\\\.{3}|。{3}|[[:space:]]';"
+            },
+            {
+                comment: "title - 标题含空格符",
+                sql: "SELECT title,a.* from asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title REGEXP '[[:space:]]'"
+            },
+            {
+                comment: "title - 标题字符长度<=3",
+                sql: "SELECT a.title,a.*,length(title)-length(REPLACE (title, left(title,1), '')) as num FROM asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title!='' and length(title)<=3;"
+            },
+            {
+                comment: "title - 标题含半个括号",
+                sql: "SELECT a.title,a.* FROM asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title!=\"\" and (LENGTH(a.title)-LENGTH(REPLACE(a.title,'（','')))!=(LENGTH(a.title)-LENGTH(REPLACE(a.title,'）','')));"
+            },
+            {
+                comment: "title - 标题含&符号",
+                sql: "SELECT a.title,a.* FROM asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title != '' and title like '%&%'"
+            },
+            {
+                comment: "title - 英文括号",
+                sql: "SELECT a.title,a.* FROM asset_real_estate_register a where a.source_id={sid} and delete_time = 0 and title!=\"\" and title REGEXP '\\\\)|\\\\('"
+            },
+            {
+                comment: "certificate_number - 凭证号 - 补值",
+                sql: "select CASE WHEN b.html_content LIKE '%证号%号%' THEN '%证号%号%' WHEN b.html_content LIKE '%证号%' THEN '证号' WHEN b.html_content LIKE '%土地证%' THEN '土地证' WHEN b.html_content LIKE '%房屋权%' THEN '房屋权' WHEN b.html_content LIKE '%不动产权%' THEN '不动产权' WHEN b.html_content LIKE '%权证号%' THEN '权证号' WHEN b.html_content LIKE '%证明号%' THEN '证明号' ELSE '未知' END AS matched_keyword,a.certificate_number,b.html_content,a.* from asset_real_estate_register a LEFT JOIN asset_real_estate_register_content b on a.id=b.register_id where a.source_id={sid} and a.delete_time=0 and a.certificate_number ='' and (b.html_content like '%证号%号%' or b.html_content like ' %证号%' or b.html_content like '%土地证%' or b.html_content like '%房屋权%' or b.html_content like '%不动产权%' or b.html_content like '%权证号%' or b.html_content like '%证明号%') and b.html_content not like '%宗地号%' and html_content not like '%单元号%' and title not REGEXP '更正' ORDER BY matched_keyword,pid;"
+            },
+            {
+                comment: "certificate_number - 凭证号 - 所有（按长度倒序）",
+                sql: "select CHAR_LENGTH(certificate_number),LENGTH(certificate_number),a.certificate_number,a.* from asset_real_estate_register a where a.source_id={sid} and a.delete_time=0 and a.certificate_number !='' ORDER BY LENGTH(certificate_number) DESC;"
+            },
+            {
+                comment: "certificate_number - 凭证号无数字字母",
+                sql: "select source_id,pid,certificate_number,url from asset_real_estate_register a where a.source_id={sid} and a.delete_time = 0 and certificate_number != '' and certificate_number not regexp '[0-9a-zA-Z]';"
+            },
+            {
+                comment: "certificate_number - 凭证号纯数字和字母可能有错误",
+                sql: "select source_id,id,pid,certificate_number,url from asset_real_estate_register a where a.source_id={sid} and a.delete_time = 0 and certificate_number != '' and certificate_number regexp '^[0-9a-zA-Z]+$' ORDER BY LENGTH(certificate_number) DESC;"
+            },
+            {
+                comment: "certificate_number - 凭证号中含符号",
+                sql: "select certificate_number,a.* from asset_real_estate_register a where a.source_id={sid} and delete_time=0 and certificate_number != '' and (certificate_number like '% %' or certificate_number like '%,%' or certificate_number like '%，%' or certificate_number like '%;%' or certificate_number like '%；%' or certificate_number like '%\\%' or certificate_number like '%/%' or certificate_number like '%:%' or certificate_number like '%：%' or certificate_number like '%*%' or certificate_number like '%:%' or certificate_number like '%-%' or certificate_number like '%(%' or certificate_number like '%)%' or certificate_number like '%。%' or certificate_number like '%.%' or certificate_number like '%？%' or certificate_number like '%?%' or certificate_number like '%《%' or certificate_number like '%》%' or certificate_number like '%【%' or certificate_number like '%】%') ORDER BY LENGTH(certificate_number) DESC;"
+            },
+            {
+                comment: "certificate_number - 最前符号",
+                sql: "select left(certificate_number,1) l,certificate_number,a.* from asset_real_estate_register a where a.source_id={sid} and a.delete_time=0 group by left(certificate_number,1) ORDER BY LENGTH(certificate_number) DESC;"
+            },
+            {
+                comment: "certificate_number - 最后符号",
+                sql: "select right(certificate_number,1) r,certificate_number,a.* from asset_real_estate_register a where a.source_id={sid} and a.delete_time=0 group by right(certificate_number,1) ORDER BY LENGTH(certificate_number) DESC;"
+            },
+            {
+                comment: "certificate_number - 含省略符号及unicode空白符",
+                sql: "SELECT CASE WHEN certificate_number REGEXP '\\\\.\\\\.\\\\.|。。。' THEN '含省略符号' WHEN certificate_number REGEXP CHAR ( 9 ) THEN '含制表符' WHEN certificate_number REGEXP CHAR ( 10 ) THEN '含换行符' WHEN certificate_number REGEXP CHAR ( 13 ) THEN '含回车符' WHEN certificate_number REGEXP '[[:space:]]' THEN '含空格符' ELSE '未知' END AS 问题类型,certificate_number,a.* FROM asset_real_estate_register a WHERE source_id={sid} AND a.delete_time = 0 AND certificate_number REGEXP '\\\\.{3}|。{3}|[[:space:]]';"
+            },
+            {
+                comment: "certificate_number - 凭证号字符数小于4置空",
+                sql: "select source_id,pid,certificate_number,url from asset_real_estate_register a where a.source_id={sid} and a.delete_time = 0 and certificate_number != '' and LENGTH(certificate_number) < 4;"
+            }
+        ];
+
+        let currentIndex = -1;
+
+        function highlightSQL(sql) {
+            const keywords = ['SELECT', 'FROM', 'WHERE', 'AND', 'OR', 'ORDER BY', 'GROUP BY', 'LEFT JOIN', 'ON', 'AS', 'LIKE', 'REGEXP', 'CHAR', 'LENGTH', 'REPLACE', 'LEFT', 'RIGHT', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END', 'HAVING', 'DESC', 'ASC', 'NOT', 'IN'];
+            let result = sql
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+            
+            result = result.replace(/'[^']*'/g, '<span class="sql-string">$&</span>');
+            result = result.replace(/"[^"]*"/g, '<span class="sql-string">$&</span>');
+            
+            keywords.forEach(kw => {
+                const regex = new RegExp('\\b' + kw + '\\b', 'gi');
+                result = result.replace(regex, '<span class="sql-keyword">' + kw + '</span>');
+            });
+            
+            return result;
+        }
+
+        function nextQuery() {
+            const sid = document.getElementById('sidInput').value.trim();
+            if (!sid) {
+                alert('请输入 sid 值');
+                return;
+            }
+            
+            currentIndex++;
+            if (currentIndex >= sqlData.length) {
+                currentIndex = 0;
+            }
+            
+            const item = sqlData[currentIndex];
+            const sql = item.sql.replace(/{sid}/g, sid);
+            
+            document.getElementById('navInfo').textContent = `当前第 ${currentIndex + 1} / ${sqlData.length} 条`;
+            document.getElementById('resultContainer').innerHTML = `
+                <div class="comment">
+                    <h3>查询说明</h3>
+                    <div class="desc">${item.comment}</div>
+                </div>
+                <div class="sql-box">${highlightSQL(sql)}</div>
+            `;
+        }
+
+        function resetQuery() {
+            currentIndex = -1;
+            document.getElementById('navInfo').textContent = '';
+            document.getElementById('resultContainer').innerHTML = '';
+        }
+
+        function toggleDropdown() {
+            document.getElementById('fieldDropdown').classList.toggle('show');
+        }
+
+        function queryFirstLast(event) {
+            event.stopPropagation();
+            const sid = document.getElementById('sidInput').value.trim();
+            if (!sid) {
+                alert('请输入 sid 值');
+                return;
+            }
+            
+            const checkboxes = document.querySelectorAll('#fieldDropdown input[type="checkbox"]:checked');
+            if (checkboxes.length === 0) {
+                alert('请选择至少一个字段');
+                return;
+            }
+            
+            let html = '<div class="comment"><h3>查询字符首尾</h3></div>';
+            
+            checkboxes.forEach(cb => {
+                const field = cb.value;
+                const label = cb.parentElement.textContent.trim();
+                
+                const sqlFirst = `select left(${field},1) l,${field},a.* from asset_real_estate_register a where a.source_id=${sid} and a.delete_time=0 group by left(${field},1) ORDER BY LENGTH(${field}) DESC;`;
+                const sqlLast = `select right(${field},1) r,${field},a.* from asset_real_estate_register a where a.source_id=${sid} and a.delete_time=0 group by right(${field},1) ORDER BY LENGTH(${field}) DESC;`;
+                
+                html += `<h4 style="margin: 20px 0 10px; color: #333;">字段: ${label}</h4>`;
+                html += `<p style="color: #666; margin-bottom: 10px;">最前字符:</p>`;
+                html += `<div class="sql-box">${highlightSQL(sqlFirst)}</div>`;
+                html += `<p style="color: #666; margin: 15px 0 10px;">最后字符:</p>`;
+                html += `<div class="sql-box">${highlightSQL(sqlLast)}</div>`;
+            });
+            
+            document.getElementById('navInfo').textContent = '字符首尾查询';
+            document.getElementById('resultContainer').innerHTML = html;
+            document.getElementById('fieldDropdown').classList.remove('show');
+        }
+
+        document.addEventListener('click', function(event) {
+            if (!event.target.closest('.dropdown')) {
+                document.getElementById('fieldDropdown').classList.remove('show');
+            }
+        });
+
+        document.getElementById('sidInput').addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                nextQuery();
+            }
+        });
+    </script>
+</body>
+</html>

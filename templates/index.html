@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SQL 块执行器</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f6f7f9; padding: 20px; }
+    .card { background: #fff; border-radius: 8px; padding: 16px; margin-bottom: 12px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .card h2 { margin: 0 0 8px 0; font-size: 16px; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    label { font-size: 12px; color: #555; width: 90px; }
+    input { padding: 8px 10px; border: 1px solid #ddd; border-radius: 4px; }
+    button { padding: 8px 14px; border-radius: 4px; border: none; cursor: pointer; }
+    button.primary { background: #1890ff; color: #fff; }
+    #blockArea { margin-top: 12px; }
+    #blockComment { font-weight: bold; color: #134f8c; margin-bottom: 6px; }
+    #blockSql { font-family: Consolas, monospace; background: #1f1f1f; color: #dcdcdc; padding: 12px; border-radius: 4px; white-space: pre-wrap; min-height: 60px; margin-bottom: 8px; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border: 1px solid #e5e5e5; padding: 6px 8px; text-align: left; font-size: 12px; }
+    th { background: #f7f7f7; }
+    .hidden { display: none; }
+    .note { color: #666; font-size: 12px; margin-left: 6px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>数据库连接</h2>
+    <div class="row">
+      <label>主机</label><input id="dbHost" value="localhost" />
+      <label>端口</label><input id="dbPort" value="3306" />
+      <label>用户名</label><input id="dbUser" value="root" />
+      <label>密码</label><input id="dbPassword" type="password" />
+      <label>数据库</label><input id="dbName" />
+      <button class="primary" onclick="connectDB()">连接</button>
+    </div>
+    <div id="connStatus" class="note"></div>
+  </div>
+
+  <div class="card">
+    <h2>执行控制</h2>
+    <div class="row">
+      <label>SID</label><input id="sidInput" placeholder="输入 sid 值" />
+      <button class="primary" onclick="loadBlocks()">加载块</button>
+      <button class="primary" onclick="showFieldPanel()" style="margin-left:6px;">查询字段</button>
+      <button class="primary" onclick="showHeadTailPanel()" style="margin-left:6px;">查询首尾</button>
+      <button class="primary" id="nextBtn" onclick="nextBlock()" disabled>下一个</button>
+    </div>
+    <div id="blocksInfo" class="note hidden" style="margin-top:6px;"></div>
+    <div id="blockArea" class="hidden">
+      <div id="blockComment"></div>
+      <div id="blockSql"></div>
+      <div id="blockResult"></div>
+    </div>
+  </div>
+
+  <!-- 字段查询面板 -->
+  <div class="card" id="fieldPanel" style="display:none;">
+    <div class="card-title" style="font-size:14px; font-weight:600;">字段查询</div>
+    <div class="row">
+      <select id="fieldList" multiple size="6" style="min-width:260px;"></select>
+      <button class="primary" style="margin-left:8px;" onclick="doFieldQuery()">查询</button>
+    </div>
+    <div id="fieldQueryResult" class="note" style="margin-top:8px; max-height:320px; overflow:auto;"></div>
+  </div>
+
+  <!-- 字段首尾查询面板 -->
+  <div class="card" id="headTailPanel" style="display:none;">
+    <div class="card-title" style="font-size:14px; font-weight:600;">字段首尾查询</div>
+    <div class="row">
+      <select id="headTailFieldList" multiple size="6" style="min-width:260px;"></select>
+      <button class="primary" style="margin-left:8px;" onclick="doHeadTailQuery()">执行</button>
+    </div>
+    <div id="headTailQueryResult" class="note" style="margin-top:8px; max-height:320px; overflow:auto;"></div>
+  </div>
+
+  <script>
+    let blocks = [];
+    let currentIndex = -1;
+    let connected = false;
+
+    async function connectDB() {
+      const cfg = {
+        host: document.getElementById('dbHost').value,
+        port: document.getElementById('dbPort').value,
+        user: document.getElementById('dbUser').value,
+        password: document.getElementById('dbPassword').value,
+        database: document.getElementById('dbName').value
+      };
+      try {
+        const res = await fetch('/connect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg) });
+        const data = await res.json();
+        if (data.success) {
+          connected = true;
+          document.getElementById('connStatus').textContent = '连接成功';
+          await loadBlocks();
+        } else {
+          document.getElementById('connStatus').textContent = '连接失败: ' + data.message;
+        }
+      } catch (e) {
+        document.getElementById('connStatus').textContent = '连接失败: ' + e.message;
+      }
+    }
+
+    // Field querying helpers (Stage 2)
+    async function showFieldPanel() {
+      if (!connected) {
+        alert('请先连接数据库');
+        return;
+      }
+      try {
+        const res = await fetch('/get_fields', { method: 'POST' });
+        const data = await res.json();
+        const fieldList = document.getElementById('fieldList');
+        fieldList.innerHTML = '';
+        if (data.success) {
+          data.fields.forEach(f => {
+            const opt = document.createElement('option');
+            opt.value = f;
+            opt.text = f;
+            fieldList.appendChild(opt);
+          });
+        }
+        document.getElementById('fieldPanel').style.display = 'block';
+      } catch (e) {
+        alert('获取字段失败: ' + e.message);
+      }
+    }
+
+    // Ensure loadBlocks is defined early to avoid ReferenceError in some environments
+    async function loadBlocks() {
+      const res = await fetch('/get_sql_blocks');
+      blocks = await res.json();
+      currentIndex = -1;
+      document.getElementById('blocksInfo').classList.remove('hidden');
+      document.getElementById('blockArea').classList.add('hidden');
+      if (!Array.isArray(blocks) || blocks.length === 0) {
+        document.getElementById('blocksInfo').textContent = '未检测到 SQL 块，请检查 at(1).sql 文件路径及格式';
+        document.getElementById('nextBtn').disabled = true;
+        return;
+      }
+      document.getElementById('blocksInfo').textContent = `共 ${blocks.length} 条块`;
+      document.getElementById('nextBtn').disabled = false;
+    }
+
+    async function doFieldQuery() {
+      const sid = document.getElementById('sidInput').value.trim();
+      if (!sid) { alert('请输入 sid 值'); return; }
+      const select = document.getElementById('fieldList');
+      const selected = Array.from(select.selectedOptions).map(o => o.value);
+      if (selected.length === 0) { alert('请至少选择一个字段'); return; }
+      // 隐藏字段面板
+      document.getElementById('fieldPanel').style.display = 'none';
+      let html = '<div class="comment-box"><h3>字段查询</h3></div>';
+      for (const field of selected) {
+        try {
+          const res = await fetch('/execute_field', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sid, field })
+          });
+          const data = await res.json();
+          if (data.success) {
+            html += `<h4 style="margin: 8px 0 6px; color:#333;">字段: ${field}</h4>`;
+            if (data.columns && data.data) {
+              html += renderTable(data.columns, data.data);
+            } else {
+              html += `<div style="color:#666; padding:8px;">无数据</div>`;
+            }
+          } else {
+            html += `<div style="color:#e00; padding:8px;">字段 ${field} 查询失败: ${data.message}</div>`;
+          }
+        } catch (e) {
+          html += `<div style="color:#e00; padding:8px;">字段 ${field} 查询异常: ${e.message}</div>`;
+        }
+      }
+      document.getElementById('fieldQueryResult').innerHTML = html;
+      document.getElementById('blockArea').classList.add('hidden');
+    }
+
+    async function showHeadTailPanel() {
+      if (!connected) {
+        alert('请先连接数据库');
+        return;
+      }
+      try {
+        const res = await fetch('/get_fields', { method: 'POST' });
+        const data = await res.json();
+        const fieldList = document.getElementById('headTailFieldList');
+        fieldList.innerHTML = '';
+        if (data.success) {
+          data.fields.forEach(f => {
+            const opt = document.createElement('option');
+            opt.value = f;
+            opt.text = f;
+            fieldList.appendChild(opt);
+          });
+        }
+        document.getElementById('headTailPanel').style.display = 'block';
+      } catch (e) {
+        alert('获取字段失败: ' + e.message);
+      }
+    }
+
+    async function doHeadTailQuery() {
+      const sid = document.getElementById('sidInput').value.trim();
+      if (!sid) { alert('请输入 sid 值'); return; }
+      const select = document.getElementById('headTailFieldList');
+      const fields = Array.from(select.selectedOptions).map(o => o.value);
+      if (fields.length === 0) { alert('请至少选择一个字段'); return; }
+      document.getElementById('headTailPanel').style.display = 'none';
+      let html = '<div class="comment-box"><h3>字段首尾查询</h3></div>';
+      for (const field of fields) {
+        const res = await fetch('/execute_head_tail', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sid, fields: [field] })
+        });
+        const data = await res.json();
+        if (data.success) {
+          const item = data.results[0];
+          html += `<h4 style="margin: 8px 0; color:#333;">字段: ${field}</h4>`;
+          html += `<div>首字符分析:</div>`;
+          if (item.head && item.head.columns && item.head.data) {
+            html += renderTable(item.head.columns, item.head.data);
+          }
+          html += `<div>尾字符分析:</div>`;
+          if (item.tail && item.tail.columns && item.tail.data) {
+            html += renderTable(item.tail.columns, item.tail.data);
+          }
+        } else {
+          html += `<div style="color:#e00; padding:8px;">字段 ${field} 查询失败: ${data.message}</div>`;
+        }
+      }
+      document.getElementById('headTailQueryResult').innerHTML = html;
+      document.getElementById('headTailPanel').classList.add('hidden');
+    }
+
+    // 单入口连接实现块已在顶部定义，不在此重复定义
+
+    // 已通过顶部定义的 loadBlocks 实现块加载
+
+    function renderTable(columns, data) {
+      if (!Array.isArray(columns) || columns.length === 0) return '<div style="color:#666; padding:8px;">无数据</div>';
+      let html = '<table><thead><tr>';
+      columns.forEach(c => { html += `<th>${c}</th>`; });
+      html += '</tr></thead><tbody>';
+      const rows = Array.isArray(data) ? data : [];
+      rows.forEach(row => {
+        html += '<tr>';
+        columns.forEach(col => {
+          let v = row[col];
+          if (v === null) v = 'NULL';
+          else if (typeof v === 'object') v = JSON.stringify(v);
+          html += `<td>${v}</td>`;
+        });
+        html += '</tr>';
+      });
+      html += '</tbody></table>';
+      return html;
+    }
+
+    async function nextBlock() {
+      if (!blocks || blocks.length === 0) {
+        alert('请先加载 SQL 块');
+        return;
+      }
+      const sid = document.getElementById('sidInput').value.trim();
+      if (!sid) {
+        alert('请先输入 sid');
+        return;
+      }
+      currentIndex++;
+      if (currentIndex >= blocks.length) currentIndex = 0;
+      const payload = { sid, index: currentIndex };
+      const res = await fetch('/execute_block', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const data = await res.json();
+      document.getElementById('blockArea').classList.remove('hidden');
+      if (!data.success) {
+        document.getElementById('blockComment').textContent = data.comment || '';
+        document.getElementById('blockSql').textContent = data.sql || '';
+        document.getElementById('blockResult').innerHTML = `<div style="color:red">错误: ${data.message}</div>`;
+        return;
+      }
+      document.getElementById('blockComment').textContent = data.comment || '';
+      document.getElementById('blockSql').textContent = data.sql || '';
+      if (Array.isArray(data.columns)) {
+        const cols = data.columns;
+        const rows = Array.isArray(data.data) ? data.data : [];
+        document.getElementById('blockResult').innerHTML = renderTable(cols, rows);
+      } else if (typeof data.count !== 'undefined') {
+        document.getElementById('blockResult').innerHTML = `<div style="padding:8px; color:#666">影响行数: ${data.count}</div>`;
+      } else {
+        document.getElementById('blockResult').innerHTML = `<div style="padding:8px; color:#666">无结果</div>`;
+      }
+    }
+
+    async function loadBlocks() {
+      const res = await fetch('/get_sql_blocks');
+      blocks = await res.json();
+      currentIndex = -1;
+      document.getElementById('blocksInfo').classList.remove('hidden');
+      document.getElementById('blockArea').classList.add('hidden');
+      document.getElementById('blocksInfo').textContent = `共 ${blocks.length} 条块`;
+    }
+
+    window.onload = () => {
+      document.getElementById('nextBtn').disabled = true;
+    };
+  </script>
+</body>
+</html>

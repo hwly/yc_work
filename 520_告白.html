@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta property="og:title" content="520 告白 - 写给我的全世界">
+<meta property="og:description" content="遇见你是我这辈子最大的幸运。以后的每一个520，我都想和你一起过。">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://img.ltn.com.tw/Upload/liveNews/BigPic/600_phpllPIRP.jpg">
+<meta name="wechat:card" content="summary_large_image">
+<title>520 告白</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Georgia', 'Songti SC', serif;
+  background: linear-gradient(135deg, #fce4ec 0%, #f8bbd0 30%, #f48fb1 70%, #ec407a 100%);
+  overflow: hidden;
+}
+.hearts-bg {
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+.heart {
+  position: absolute;
+  color: rgba(255, 255, 255, 0.25);
+  font-size: 20px;
+  animation: floatUp linear infinite;
+}
+@keyframes floatUp {
+  0% { transform: translateY(100vh) scale(0); opacity: 0; }
+  10% { opacity: 1; }
+  90% { opacity: 1; }
+  100% { transform: translateY(-10vh) scale(1.2); opacity: 0; }
+}
+.card {
+  position: relative;
+  z-index: 1;
+  background: rgba(255,255,255,0.92);
+  backdrop-filter: blur(20px);
+  border-radius: 28px;
+  padding: 50px 60px 44px;
+  max-width: 600px;
+  width: 90%;
+  text-align: center;
+  box-shadow: 0 30px 80px rgba(233,30,99,0.3);
+  animation: cardIn 1.2s cubic-bezier(0.16,1,0.3,1);
+}
+@keyframes cardIn {
+  0% { opacity: 0; transform: scale(0.85) translateY(40px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+.card .heart-icon {
+  font-size: 52px;
+  display: inline-block;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+}
+.card h1 {
+  font-size: 36px;
+  color: #d81b60;
+  margin: 12px 0 8px;
+  letter-spacing: 4px;
+}
+.card .sub {
+  font-size: 15px;
+  color: #999;
+  margin-bottom: 24px;
+  letter-spacing: 2px;
+}
+.card .letter {
+  font-size: 17px;
+  line-height: 2;
+  color: #444;
+  text-align: left;
+  padding: 0 8px;
+  margin-bottom: 24px;
+}
+.card .letter .highlight {
+  color: #d81b60;
+  font-weight: bold;
+}
+.card .name-line {
+  font-size: 22px;
+  color: #c2185b;
+  font-weight: bold;
+  margin-bottom: 28px;
+  letter-spacing: 3px;
+}
+.btn-group {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.btn {
+  border: none;
+  border-radius: 50px;
+  padding: 13px 40px;
+  font-size: 17px;
+  cursor: pointer;
+  transition: all 0.3s;
+  font-family: inherit;
+  letter-spacing: 2px;
+}
+.btn-primary {
+  background: linear-gradient(135deg, #ec407a, #d81b60);
+  color: #fff;
+  box-shadow: 0 6px 24px rgba(216,27,96,0.4);
+}
+.btn-primary:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 32px rgba(216,27,96,0.5);
+}
+.btn-outline {
+  background: transparent;
+  color: #d81b60;
+  border: 2px solid #d81b60;
+}
+.btn-outline:hover {
+  background: #fce4ec;
+}
+.toast {
+  position: fixed;
+  top: 50%; left: 50%;
+  transform: translate(-50%,-50%) scale(0);
+  background: rgba(255,255,255,0.96);
+  border-radius: 24px;
+  padding: 40px 50px;
+  z-index: 10;
+  box-shadow: 0 40px 100px rgba(0,0,0,0.3);
+  text-align: center;
+  transition: transform 0.5s cubic-bezier(0.34,1.56,0.64,1);
+}
+.toast.show {
+  transform: translate(-50%,-50%) scale(1);
+}
+.toast h2 { color: #d81b60; font-size: 32px; margin-bottom: 12px; }
+.toast p { color: #666; font-size: 16px; line-height: 1.8; }
+.toast .close-btn {
+  margin-top: 20px;
+  background: #d81b60;
+  color: #fff;
+  border: none;
+  border-radius: 50px;
+  padding: 10px 36px;
+  font-size: 15px;
+  cursor: pointer;
+}
+.overlay {
+  position: fixed; inset: 0;
+  z-index: 9;
+  background: rgba(0,0,0,0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+.overlay.show {
+  opacity: 1;
+  pointer-events: auto;
+}
+.fireworks {
+  position: fixed; inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+</style>
+</head>
+<body>
+
+<div class="hearts-bg" id="heartsBg"></div>
+<canvas class="fireworks" id="fireworksCanvas"></canvas>
+
+<div class="card" id="card">
+  <div class="heart-icon">❤️</div>
+  <h1>520 告白</h1>
+  <div class="sub">—— 写给我的全世界</div>
+  <div class="letter" id="letterContent"></div>
+  <div class="name-line">—— 永远爱你的人</div>
+  <div class="btn-group">
+    <button class="btn btn-primary" onclick="showYes()">我愿意 ❤️</button>
+    <button class="btn btn-outline" onclick="showLetter()">我想看信</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div class="toast" id="toast">
+  <h2>💕 谢谢你！</h2>
+  <p>遇见你是我这辈子最大的幸运。<br>以后的每一个520，我都想和你一起过。</p>
+  <button class="close-btn" onclick="closeToast()">我也爱你 ❤️</button>
+</div>
+
+<script>
+// --- 告白情书 ---
+const letter = `亲爱的 <span class="highlight">宝贝</span>：
+
+今天是 <span class="highlight">5月20日</span>，
+一个被赋予"我爱你"含义的日子。
+
+我想对你说——<span class="highlight">我爱你</span>，
+不是因为这特殊的一天，
+而是因为<span class="highlight">你</span>。
+
+遇见你之前，我以为爱是轰轰烈烈；
+遇见你之后，我才明白，
+爱是清晨的问候，是午后的牵挂，
+是夜深人静时，想起你就笑了。
+
+你是我平淡岁月里的 <span class="highlight">惊喜</span>，
+是我茫茫人海中一眼就认定的 <span class="highlight">唯一</span>。
+
+如果可以，我想牵你的手，
+从清晨走到黄昏，从春走到冬，
+从 <span class="highlight">520</span> 走到永远。
+
+<span class="highlight">💗 我爱你，不止今天，而是每一天。</span>`;
+
+// --- 打字机效果 ---
+const el = document.getElementById('letterContent');
+let idx = 0;
+function typeLetter() {
+  if (idx < letter.length) {
+    el.innerHTML = letter.substring(0, idx + 1);
+    idx++;
+    setTimeout(typeLetter, 28);
+  }
+}
+typeLetter();
+
+// --- 浮动爱心 ---
+const bg = document.getElementById('heartsBg');
+const emojis = ['❤️','💕','💗','💖','💘','💝','💓','✨','🌸'];
+for (let i = 0; i < 35; i++) {
+  const span = document.createElement('span');
+  span.className = 'heart';
+  span.textContent = emojis[i % emojis.length];
+  span.style.left = Math.random() * 100 + '%';
+  span.style.fontSize = (16 + Math.random() * 24) + 'px';
+  span.style.animationDuration = (8 + Math.random() * 14) + 's';
+  span.style.animationDelay = (Math.random() * 12) + 's';
+  bg.appendChild(span);
+}
+
+// --- 烟花 ---
+const canvas = document.getElementById('fireworksCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let particles = [];
+const colors = ['#ec407a','#d81b60','#f06292','#ff80ab','#ff4081','#e040fb','#7c4dff'];
+
+class Particle {
+  constructor(x, y, color) {
+    this.x = x; this.y = y;
+    this.color = color;
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 2 + Math.random() * 6;
+    this.vx = Math.cos(angle) * speed;
+    this.vy = Math.sin(angle) * speed;
+    this.alpha = 1;
+    this.decay = 0.012 + Math.random() * 0.02;
+    this.size = 2 + Math.random() * 4;
+  }
+  update() {
+    this.x += this.vx;
+    this.y += this.vy;
+    this.vy += 0.04;
+    this.alpha -= this.decay;
+  }
+  draw() {
+    ctx.globalAlpha = Math.max(0, this.alpha);
+    ctx.fillStyle = this.color;
+    ctx.beginPath();
+    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function burst(x, y) {
+  const count = 60 + Math.floor(Math.random() * 40);
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  for (let i = 0; i < count; i++)
+    particles.push(new Particle(x, y, color));
+}
+
+let lastShot = 0;
+function animate(t) {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (t - lastShot > 600) {
+    burst(Math.random() * canvas.width, Math.random() * canvas.height * 0.6);
+    lastShot = t;
+  }
+  particles.forEach(p => { p.update(); p.draw(); });
+  particles = particles.filter(p => p.alpha > 0);
+  requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
+
+window.addEventListener('resize', () => {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+});
+
+// --- 交互 ---
+function showYes() {
+  document.getElementById('overlay').classList.add('show');
+  document.getElementById('toast').classList.add('show');
+}
+function closeToast() {
+  document.getElementById('overlay').classList.remove('show');
+  document.getElementById('toast').classList.remove('show');
+}
+function showLetter() {
+  window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+}
+
+// 点击卡片外关闭
+document.getElementById('overlay').addEventListener('click', closeToast);
+</script>
+</body>
+</html>
